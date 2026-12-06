@@ -11,13 +11,14 @@ import {
   rejectAgentAssignment,
   type AgentAssignment,
 } from '../services/mockAgentService';
-import { getSelectedRole } from '../services/mockRoleService';
+import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme/colors';
 
 export function AgentDashboardScreen() {
+  const { role } = useAuth();
   const [assignments, setAssignments] = useState(getAgentAssignments);
   const [error, setError] = useState('');
-  const authorized = getSelectedRole() === 'delivery-agent';
+  const authorized = role === 'DELIVERY_AGENT';
 
   useEffect(() => {
     if (!authorized) {

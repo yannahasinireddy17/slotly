@@ -20,10 +20,11 @@ import {
   updateAccountProfile,
   type AccountProfile,
 } from '../services/mockAccountService';
-import { clearSelectedRole } from '../services/mockRoleService';
+import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme/colors';
 
 export function ProfileScreen() {
+  const { logout } = useAuth();
   const [profile, setProfile] = useState(getAccountProfile);
   const [preferences, setPreferences] = useState(getNotificationPreferences);
   const [message, setMessage] = useState('');
@@ -52,9 +53,13 @@ export function ProfileScreen() {
     setPreferences((current) => ({ ...current, [preference]: enabled }));
   };
 
-  const signOut = () => {
-    clearSelectedRole();
-    router.replace('/welcome');
+  const signOut = async () => {
+    try {
+      await logout();
+      router.replace('/welcome');
+    } catch {
+      Alert.alert('Sign out failed', 'Your session could not be cleared. Please try again.');
+    }
   };
 
   return (

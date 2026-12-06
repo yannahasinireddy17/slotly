@@ -1,5 +1,4 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,7 +11,7 @@ export function SplashScreen() {
   const [glow] = useState(() => new Animated.Value(0.4));
 
   useEffect(() => {
-    Animated.parallel([
+    const animation = Animated.parallel([
       Animated.timing(opacity, { duration: 650, easing: Easing.out(Easing.cubic), toValue: 1, useNativeDriver: true }),
       Animated.spring(scale, { bounciness: 8, speed: 10, toValue: 1, useNativeDriver: true }),
       Animated.loop(
@@ -21,10 +20,10 @@ export function SplashScreen() {
           Animated.timing(glow, { duration: 1100, easing: Easing.inOut(Easing.ease), toValue: 0.4, useNativeDriver: true }),
         ]),
       ),
-    ]).start();
+    ]);
+    animation.start();
+    return () => animation.stop();
 
-    const timer = setTimeout(() => router.replace('/welcome'), 1900);
-    return () => clearTimeout(timer);
   }, [glow, opacity, scale]);
 
   return (

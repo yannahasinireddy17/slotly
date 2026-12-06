@@ -3,7 +3,6 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RoleCard } from '../components/RoleCard';
-import { setSelectedRole } from '../services/mockRoleService';
 import { colors } from '../theme/colors';
 
 export function RoleSelectionScreen() {
@@ -19,7 +18,6 @@ export function RoleSelectionScreen() {
           description="Manage your parcels and choose delivery times."
           icon="home-outline"
           onPress={() => {
-            setSelectedRole('customer');
             router.push('/auth');
           }}
           title="I’m receiving a parcel"
@@ -28,8 +26,7 @@ export function RoleSelectionScreen() {
           description="Organize your route and deliver with ease."
           icon="truck-delivery-outline"
           onPress={() => {
-            setSelectedRole('delivery-agent');
-            router.push('/agent');
+            router.push('/auth');
           }}
           title="I’m delivering parcels"
         />

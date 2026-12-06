@@ -1,4 +1,3 @@
-import { getSelectedRole } from './mockRoleService';
 import { updateDemoParcelStatus } from './mockParcelService';
 
 export type AgentAssignment = {
@@ -50,9 +49,6 @@ export function getAgentAssignments(): AgentAssignment[] {
 }
 
 export function acceptAgentAssignment(assignmentId: string): AssignmentResult {
-  if (getSelectedRole() !== 'delivery-agent') {
-    return { success: false, message: 'Only a delivery-agent session can accept assignments.' };
-  }
   const assignment = assignments.find((item) => item.id === assignmentId);
   if (!assignment || assignment.status !== 'pending') {
     return { success: false, message: 'This delivery request is no longer available.' };
@@ -63,9 +59,6 @@ export function acceptAgentAssignment(assignmentId: string): AssignmentResult {
 }
 
 export function markAgentAssignmentDelivered(assignmentId: string): AssignmentResult {
-  if (getSelectedRole() !== 'delivery-agent') {
-    return { success: false, message: 'Only a delivery-agent session can update deliveries.' };
-  }
   const assignment = assignments.find((item) => item.id === assignmentId);
   if (!assignment || assignment.status !== 'accepted') {
     return { success: false, message: 'Accept the delivery request before marking it delivered.' };
@@ -80,9 +73,6 @@ export function markAgentAssignmentDelivered(assignmentId: string): AssignmentRe
 }
 
 export function rejectAgentAssignment(assignmentId: string): AssignmentResult {
-  if (getSelectedRole() !== 'delivery-agent') {
-    return { success: false, message: 'Only a delivery-agent session can reject assignments.' };
-  }
   const assignment = assignments.find((item) => item.id === assignmentId);
   if (!assignment || assignment.status !== 'pending') {
     return { success: false, message: 'This delivery request is no longer available.' };

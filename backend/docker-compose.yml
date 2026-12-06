@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-slotly}
+      POSTGRES_USER: ${DATABASE_USER:-slotly}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in the environment}
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    volumes:
+      - slotly-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-slotly} -d ${DATABASE_NAME:-slotly}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  slotly-postgres-data:

@@ -8,6 +8,7 @@ type PrimaryButtonProps = {
   onPress: () => void;
   icon?: keyof typeof MaterialCommunityIcons.glyphMap;
   variant?: 'solid' | 'light';
+  disabled?: boolean;
 };
 
 export function PrimaryButton({
@@ -15,16 +16,20 @@ export function PrimaryButton({
   onPress,
   icon,
   variant = 'solid',
+  disabled = false,
 }: PrimaryButtonProps) {
   const isLight = variant === 'light';
 
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         isLight ? styles.lightButton : styles.solidButton,
+        disabled && styles.disabled,
         pressed && styles.pressed,
       ]}
     >
@@ -68,4 +73,5 @@ const styles = StyleSheet.create({
     opacity: 0.82,
     transform: [{ scale: 0.98 }],
   },
+  disabled: { opacity: 0.6 },
 });

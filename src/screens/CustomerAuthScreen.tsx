@@ -14,19 +14,24 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '../components/PrimaryButton';
-import { setSelectedRole } from '../services/mockRoleService';
+import { ApiError, isBackendConfigured } from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme/colors';
 
 export function CustomerAuthScreen() {
+  const { login, register, sessionExpiredMessage, clearSessionExpiredMessage } = useAuth();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [resetSent, setResetSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = () => {
+  const submit = async () => {
+    if (submitting) {
+      return;
+    }
     if (mode === 'register' && !name.trim()) {
       setError('Please enter your name.');
       return;
@@ -35,23 +40,40 @@ export function CustomerAuthScreen() {
       setError('Please enter a valid email address.');
       return;
     }
-    if (mode !== 'forgot' && password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (mode === 'forgot') {
+      setError('Password reset is not configured yet. Contact support for account recovery.');
+      return;
+    }
+    if (password.length < (isBackendConfigured ? 10 : 6)) {
+      setError(`Password must be at least ${isBackendConfigured ? 10 : 6} characters.`);
       return;
     }
 
     setError('');
-    if (mode === 'forgot') {
-      setResetSent(true);
-      return;
+    setSubmitting(true);
+    try {
+      const user = mode === 'register'
+        ? await register({ fullName: name.trim(), email: email.trim(), password })
+        : await login({ email: email.trim(), password });
+      router.replace(
+        user.role === 'DELIVERY_AGENT'
+          ? '/agent'
+          : user.role === 'ADMIN'
+            ? '/admin'
+            : '/home',
+      );
+    } catch (submitError) {
+      setError(submitError instanceof ApiError
+        ? submitError.message
+        : 'Unable to sign in right now. Check your connection and try again.');
+    } finally {
+      setSubmitting(false);
     }
-    setSelectedRole('customer');
-    router.replace('/home');
   };
 
   const changeMode = (nextMode: 'login' | 'register' | 'forgot') => {
     setError('');
-    setResetSent(false);
+    clearSessionExpiredMessage();
     setMode(nextMode);
   };
 
@@ -86,7 +108,7 @@ export function CustomerAuthScreen() {
             {mode === 'register'
               ? 'Save your details and take control of every delivery.'
               : mode === 'forgot'
-                ? 'Enter your email and we’ll send reset instructions in the connected app.'
+                ? 'Password recovery is not available until an email provider is configured.'
                 : 'Sign in to manage your deliveries and preferred time slots.'}
           </Text>
 
@@ -135,17 +157,15 @@ export function CustomerAuthScreen() {
               </Pressable>
             </View> : null}
             {error ? <Text style={styles.error}>{error}</Text> : null}
-            {resetSent ? (
-              <View style={styles.successBox}>
-                <MaterialCommunityIcons color={colors.success} name="check-circle-outline" size={20} />
-                <Text style={styles.successText}>Reset instructions are ready for the connected API.</Text>
-              </View>
+            {sessionExpiredMessage ? <Text style={styles.error}>{sessionExpiredMessage}</Text> : null}
+            {mode !== 'forgot' ? (
+              <PrimaryButton
+                disabled={submitting}
+                icon="arrow-right"
+                label={submitting ? 'Please wait...' : mode === 'register' ? 'Create account' : 'Sign in'}
+                onPress={submit}
+              />
             ) : null}
-            <PrimaryButton
-              icon={mode === 'forgot' ? 'email-edit-outline' : 'arrow-right'}
-              label={mode === 'register' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
-              onPress={submit}
-            />
             {mode === 'login' ? (
               <Pressable onPress={() => changeMode('forgot')} style={styles.forgotButton}>
                 <Text style={styles.forgotText}>Forgot password?</Text>
@@ -167,7 +187,11 @@ export function CustomerAuthScreen() {
               <Text style={styles.switchAction}>Back to sign in</Text>
             </Pressable>
           ) : null}
-          <Text style={styles.mockNote}>Frontend demo mode · account services will connect to the API later.</Text>
+          <Text style={styles.mockNote}>
+            {isBackendConfigured
+              ? 'Account authentication uses the Slotly API. Delivery data is still in demo mode.'
+              : 'Demo mode · sign-in is local and is not an authenticated account.'}
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -259,8 +283,6 @@ const styles = StyleSheet.create({
   input: { color: colors.ink, flex: 1, fontSize: 15, minHeight: 52 },
   passwordToggle: { bottom: 15, padding: 4, position: 'absolute', right: 12 },
   error: { color: '#C94B5C', fontSize: 13, marginBottom: 14, marginTop: -4 },
-  successBox: { alignItems: 'center', backgroundColor: '#E8F8F1', borderRadius: 12, flexDirection: 'row', gap: 8, marginBottom: 14, padding: 12 },
-  successText: { color: '#25835D', flex: 1, fontSize: 12, lineHeight: 17 },
   forgotButton: { alignSelf: 'flex-end', marginTop: 16 },
   forgotText: { color: colors.purple, fontSize: 13, fontWeight: '700' },
   switchRow: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'center', marginTop: 25 },
