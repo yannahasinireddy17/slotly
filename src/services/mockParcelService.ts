@@ -20,11 +20,11 @@ type AddParcelResult =
   | { success: true; parcel: ManagedParcel }
   | { success: false; message: string };
 
-const checkpointDefinitions: Array<{
+const checkpointDefinitions: {
   status: TrackingCheckpoint['status'];
   detail: string;
   location: string;
-}> = [
+}[] = [
   { status: 'Order confirmed', detail: 'Courier received shipment details', location: 'Origin facility' },
   { status: 'Picked up', detail: 'Parcel collected from the sender', location: 'Pickup location' },
   { status: 'In transit', detail: 'Parcel is moving through the courier network', location: 'Regional transit hub' },
@@ -192,4 +192,25 @@ export function addDemoParcel(
   });
   addedParcels.push(parcel);
   return { success: true, parcel: cloneParcel(parcel) };
+}
+
+export function updateDemoParcelStatus(
+  trackingId: string,
+  status: Parcel['status'],
+): boolean {
+  const parcel = [...savedParcels, ...addedParcels].find(
+    (candidate) => candidate.id === trackingId,
+  );
+  if (!parcel) {
+    return false;
+  }
+
+  parcel.status = status;
+  parcel.checkpoints = createCheckpoints(status);
+  if (status === 'Delivered') {
+    parcel.eta = 'Delivered today';
+    parcel.icon = 'check-circle-outline';
+    parcel.color = colors.success;
+  }
+  return true;
 }

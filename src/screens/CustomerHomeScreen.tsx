@@ -1,11 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ParcelCard } from '../components/ParcelCard';
 import { upcomingParcels, recentParcels } from '../constants/mockData';
+import { getUnreadNotificationCount } from '../services/mockNotificationService';
 import { colors } from '../theme/colors';
 
 type Tab = 'home' | 'history' | 'profile';
@@ -18,11 +19,11 @@ export function CustomerHomeScreen() {
       router.push('/my-deliveries');
       return;
     }
-
-    setActiveTab(tab);
     if (tab === 'profile') {
-      Alert.alert('Profile', 'Profile settings will be connected to the account API later.');
+      router.push('/profile');
+      return;
     }
+    setActiveTab(tab);
   };
 
   return (
@@ -34,9 +35,25 @@ export function CustomerHomeScreen() {
             {activeTab === 'history' ? 'Delivery history' : activeTab === 'profile' ? 'Your profile' : 'Your deliveries'}
           </Text>
         </View>
-        <Pressable onPress={() => router.replace('/welcome')} style={styles.avatar}>
-          <Text style={styles.avatarText}>JD</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityLabel="Notifications"
+            accessibilityRole="button"
+            onPress={() => router.push('/notifications')}
+            style={styles.notificationButton}
+          >
+            <MaterialCommunityIcons color={colors.ink} name="bell-outline" size={21} />
+            {getUnreadNotificationCount() ? <View style={styles.notificationBadge} /> : null}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Your profile"
+            accessibilityRole="button"
+            onPress={() => router.push('/profile')}
+            style={styles.avatar}
+          >
+            <Text style={styles.avatarText}>JD</Text>
+          </Pressable>
+        </View>
       </View>
 
       {activeTab === 'home' ? (
@@ -152,6 +169,9 @@ function NavItem({ active, icon, label, onPress }: { active: boolean; icon: keyo
 const styles = StyleSheet.create({
   container: { backgroundColor: colors.background, flex: 1, paddingHorizontal: 20 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingTop: 18 },
+  headerActions: { alignItems: 'center', flexDirection: 'row', gap: 10 },
+  notificationButton: { alignItems: 'center', backgroundColor: colors.white, borderRadius: 20, height: 40, justifyContent: 'center', position: 'relative', width: 40 },
+  notificationBadge: { backgroundColor: '#E45B69', borderColor: colors.white, borderRadius: 5, borderWidth: 1.5, height: 10, position: 'absolute', right: 8, top: 7, width: 10 },
   greeting: { color: colors.muted, fontSize: 13 },
   title: { color: colors.ink, fontSize: 27, fontWeight: '800', marginTop: 4 },
   avatar: { alignItems: 'center', backgroundColor: colors.navy, borderRadius: 22, height: 44, justifyContent: 'center', width: 44 },

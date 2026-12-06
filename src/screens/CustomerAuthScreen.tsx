@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '../components/PrimaryButton';
+import { setSelectedRole } from '../services/mockRoleService';
 import { colors } from '../theme/colors';
 
 export function CustomerAuthScreen() {
@@ -44,6 +45,7 @@ export function CustomerAuthScreen() {
       setResetSent(true);
       return;
     }
+    setSelectedRole('customer');
     router.replace('/home');
   };
 

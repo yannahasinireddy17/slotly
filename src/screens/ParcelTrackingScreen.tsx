@@ -1,5 +1,4 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { MaterialCommunityIcons as MaterialCommunityIconsType } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -171,7 +170,7 @@ export function ParcelTrackingScreen() {
   );
 }
 
-type IconName = keyof typeof MaterialCommunityIconsType.glyphMap;
+type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (

@@ -1,3 +1,3 @@
-import { AgentHomeScreen } from '../screens/AgentHomeScreen';
+import { AgentDashboardScreen } from '../screens/AgentDashboardScreen';
 
-export default AgentHomeScreen;
+export default AgentDashboardScreen;

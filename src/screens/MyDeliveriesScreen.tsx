@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -35,7 +35,12 @@ function matchesFilter(parcel: ManagedParcel, filter: Filter) {
 export function MyDeliveriesScreen() {
   const [activeFilter, setActiveFilter] = useState<Filter>('All Parcels');
   const [query, setQuery] = useState('');
-  const parcels = useMemo(() => getParcels(), []);
+  const [parcels, setParcels] = useState(getParcels);
+  useFocusEffect(
+    useCallback(() => {
+      setParcels(getParcels());
+    }, []),
+  );
   const filteredParcels = parcels.filter((parcel) => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const matchesSearch =
