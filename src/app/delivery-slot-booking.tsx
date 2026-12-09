@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -10,13 +10,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { parcelsAwaitingSlot } from '../constants/mockData';
-import {
-  bookDeliverySlot,
-  getActiveBooking,
-  getAvailableDeliverySlots,
-  type DeliverySlot,
-} from '../services/deliverySlotService';
+import { ApiError } from '../services/apiClient';
+import { getAvailableSlots, createBooking, rescheduleBooking, type Slot } from '../services/bookingService';
+import { getParcels, type Parcel as ApiParcel } from '../services/parcelService';
 import { colors } from '../theme/colors';
 
 type DeliveryDate = {
@@ -41,17 +37,82 @@ function getDeliveryDates(): DeliveryDate[] {
   });
 }
 
+function formatSlotLabel(slot: Slot): string {
+  const format = (value: string) => {
+    const [hours, minutes] = value.split(':').map(Number);
+    const date = new Date(2000, 0, 1, hours, minutes);
+    return new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(date);
+  };
+  return `${format(slot.startTime)} - ${format(slot.endTime)}`;
+}
+
 export function DeliverySlotBookingScreen() {
-  const dates = useMemo(() => getDeliveryDates(), []);
-  const [selectedDate, setSelectedDate] = useState(dates[0].key);
+  const { bookingId: rawBookingId } = useLocalSearchParams<{ bookingId?: string }>();
+  const bookingId = typeof rawBookingId === 'string' ? rawBookingId : '';
+  const [parcels, setParcels] = useState<ApiParcel[]>([]);
+  const [selectedParcelId, setSelectedParcelId] = useState('');
+  const [slots, setSlots] = useState<Slot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [dates, setDates] = useState<DeliveryDate[]>([]);
+  const [selectedDate, setSelectedDate] = useState('');
   const [selectedSlotId, setSelectedSlotId] = useState<string>();
   const [error, setError] = useState('');
-  const parcel = parcelsAwaitingSlot[0];
-  const activeBooking = parcel ? getActiveBooking(parcel.id) : undefined;
-  const slots = useMemo(
-    () => getAvailableDeliverySlots(selectedDate),
-    [selectedDate],
-  );
+
+  useEffect(() => {
+    let active = true;
+    getParcels()
+      .then((items) => {
+        if (!active) return;
+        const eligible = items.filter((item) =>
+          item.status !== 'DELIVERED' && item.status !== 'CANCELLED');
+        setParcels(eligible);
+        setSelectedParcelId(eligible[0]?.id ?? '');
+        const nextDates = getDeliveryDates();
+        setDates(nextDates);
+        setSelectedDate(nextDates[0]?.key ?? '');
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(loadError instanceof ApiError
+            ? loadError.message
+            : 'Unable to load parcels.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedDate) return;
+    let active = true;
+    getAvailableSlots(selectedDate, selectedDate)
+      .then((items) => {
+        if (active) setSlots(items);
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(loadError instanceof ApiError
+            ? loadError.message
+            : 'Unable to load delivery availability.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedDate]);
+
+  const parcel = parcels.find((item) => item.id === selectedParcelId);
   const selectedSlot = slots.find((slot) => slot.id === selectedSlotId);
 
   const chooseDate = (dateKey: string) => {
@@ -60,30 +121,38 @@ export function DeliverySlotBookingScreen() {
     setError('');
   };
 
-  const chooseSlot = (slot: DeliverySlot) => {
-    if (!slot.available || activeBooking) {
+  const chooseSlot = (slot: Slot) => {
+    if (slot.availableCapacity <= 0) {
       return;
     }
     setSelectedSlotId(slot.id);
     setError('');
   };
 
-  const confirmBooking = () => {
+  const confirmBooking = async () => {
     if (!parcel || !selectedSlot) {
       setError('Choose an available time slot to continue.');
       return;
     }
-
-    const result = bookDeliverySlot(parcel.id, selectedDate, selectedSlot.id);
-    if (!result.success) {
-      setError(result.message);
-      return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const booking = bookingId
+        ? await rescheduleBooking(bookingId, selectedSlot.id)
+        : await createBooking(parcel.id, selectedSlot.id);
+      router.push({
+        pathname: '/booking-confirmation',
+        params: { bookingId: booking.id },
+      });
+    } catch (bookingError) {
+      setError(bookingError instanceof ApiError
+        ? bookingError.message
+        : 'The delivery slot could not be booked.');
+      const refreshed = await getAvailableSlots(selectedDate, selectedDate);
+      setSlots(refreshed);
+    } finally {
+      setSubmitting(false);
     }
-
-    router.push({
-      pathname: '/booking-confirmation',
-      params: { bookingId: result.booking.id },
-    });
   };
 
   return (
@@ -119,25 +188,13 @@ export function DeliverySlotBookingScreen() {
             />
           </View>
           <View style={styles.parcelDetails}>
-            <Text style={styles.courier}>{parcel?.courier ?? 'No parcel available'}</Text>
-            <Text style={styles.trackingId}>{parcel?.id ?? 'Try again later'}</Text>
-            <Text style={styles.parcelEta}>{parcel?.eta}</Text>
-          </View>
-        </View>
-
-        {activeBooking ? (
-          <View style={styles.existingBooking}>
-            <MaterialCommunityIcons
-              color={colors.success}
-              name="check-circle-outline"
-              size={20}
-            />
-            <Text style={styles.existingBookingText}>
-              This parcel already has an active slot. Rescheduling will be available in a
-              later module.
+            <Text style={styles.courier}>{parcel?.courierName ?? 'No parcel available'}</Text>
+            <Text style={styles.trackingId}>{parcel?.trackingId ?? 'Add a parcel first'}</Text>
+            <Text style={styles.parcelEta}>
+              {parcel ? 'Ready to schedule' : 'Try again later'}
             </Text>
           </View>
-        ) : null}
+        </View>
 
         <Text style={styles.sectionTitle}>Select a date</Text>
         <ScrollView
@@ -171,7 +228,7 @@ export function DeliverySlotBookingScreen() {
 
         <View style={styles.slotHeader}>
           <Text style={styles.sectionTitle}>Available time slots</Text>
-          <Text style={styles.mockLabel}>DEMO AVAILABILITY</Text>
+          <Text style={styles.mockLabel}>LIVE AVAILABILITY</Text>
         </View>
         <View style={styles.slotList}>
           {slots.map((slot) => {
@@ -179,35 +236,37 @@ export function DeliverySlotBookingScreen() {
             return (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !slot.available, selected: isSelected }}
-                disabled={!slot.available || Boolean(activeBooking)}
+                accessibilityState={{ disabled: slot.availableCapacity <= 0, selected: isSelected }}
+                disabled={slot.availableCapacity <= 0}
                 key={slot.id}
                 onPress={() => chooseSlot(slot)}
                 style={[
                   styles.slotCard,
                   isSelected && styles.selectedSlotCard,
-                  !slot.available && styles.disabledSlotCard,
+                  slot.availableCapacity <= 0 && styles.disabledSlotCard,
                 ]}
               >
                 <View
                   style={[
                     styles.radio,
                     isSelected && styles.selectedRadio,
-                    !slot.available && styles.disabledRadio,
+                    slot.availableCapacity <= 0 && styles.disabledRadio,
                   ]}
                 >
                   {isSelected ? <View style={styles.radioDot} /> : null}
                 </View>
-                <Text style={[styles.slotLabel, !slot.available && styles.disabledText]}>
-                  {slot.label}
+                <Text style={[styles.slotLabel, slot.availableCapacity <= 0 && styles.disabledText]}>
+                  {formatSlotLabel(slot)}
                 </Text>
                 <Text
                   style={[
                     styles.slotAvailability,
-                    !slot.available && styles.disabledText,
+                    slot.availableCapacity <= 0 && styles.disabledText,
                   ]}
                 >
-                  {slot.available ? 'Available' : 'Unavailable'}
+                  {slot.availableCapacity > 0
+                    ? `${slot.availableCapacity} of ${slot.capacity} available`
+                    : 'Unavailable'}
                 </Text>
               </Pressable>
             );
@@ -217,20 +276,22 @@ export function DeliverySlotBookingScreen() {
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <Pressable
           accessibilityRole="button"
-          disabled={!selectedSlot || Boolean(activeBooking)}
+          disabled={!selectedSlot || submitting || loading}
           onPress={confirmBooking}
           style={({ pressed }) => [
             styles.confirmButton,
-            (!selectedSlot || activeBooking) && styles.disabledConfirmButton,
-            pressed && selectedSlot && !activeBooking && styles.pressed,
+            (!selectedSlot || submitting) && styles.disabledConfirmButton,
+            pressed && selectedSlot && !submitting && styles.pressed,
           ]}
         >
-          <Text style={styles.confirmButtonText}>Confirm delivery slot</Text>
+          <Text style={styles.confirmButtonText}>
+            {submitting ? 'Booking...' : 'Confirm delivery slot'}
+          </Text>
           <MaterialCommunityIcons color={colors.white} name="arrow-right" size={20} />
         </Pressable>
         <Text style={styles.disclaimer}>
-          Demo only: bookings are kept in memory on this device. No courier or backend
-          confirmation is configured.
+          Booking availability is checked by the Slotly API and may change if another
+          customer reserves the slot.
         </Text>
         <Pressable
           accessibilityRole="button"

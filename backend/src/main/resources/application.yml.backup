@@ -1,0 +1,27 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: slotly-api
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/slotly}
+    username: ${DATABASE_USER:slotly}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    issuer: slotly-api
+    access-token-minutes: ${JWT_ACCESS_TOKEN_MINUTES:30}
+  cors:
+    allowed-origin: ${APP_CORS_ALLOWED_ORIGIN:http://localhost:8081}
+  delivery-slots:
+    capacity: ${DELIVERY_SLOT_CAPACITY:10}
+    days-ahead: ${DELIVERY_SLOT_DAYS_AHEAD:14}

@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ParcelCard } from '../components/ParcelCard';
 import { upcomingParcels, recentParcels } from '../constants/mockData';
-import { getUnreadNotificationCount } from '../services/mockNotificationService';
 import { colors } from '../theme/colors';
 
 type Tab = 'home' | 'history' | 'profile';
@@ -43,7 +42,6 @@ export function CustomerHomeScreen() {
             style={styles.notificationButton}
           >
             <MaterialCommunityIcons color={colors.ink} name="bell-outline" size={21} />
-            {getUnreadNotificationCount() ? <View style={styles.notificationBadge} /> : null}
           </Pressable>
           <Pressable
             accessibilityLabel="Your profile"

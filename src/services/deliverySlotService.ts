@@ -1,7 +1,20 @@
+import {
+  cancelBooking,
+  createBooking,
+  getAvailableSlots,
+  getBooking,
+  getBookings,
+  rescheduleBooking,
+  type Booking,
+  type Slot,
+} from './bookingService';
+
 export type DeliverySlot = {
   id: string;
   label: string;
   available: boolean;
+  capacity: number;
+  bookedCount: number;
 };
 
 export type DeliveryBooking = {
@@ -15,102 +28,81 @@ type BookingResult =
   | { success: true; booking: DeliveryBooking }
   | { success: false; message: string };
 
-const slotDefinitions = [
-  { id: 'morning', label: '9 AM – 12 PM' },
-  { id: 'afternoon', label: '12 PM – 3 PM' },
-  { id: 'late-afternoon', label: '3 PM – 6 PM' },
-  { id: 'evening', label: '6 PM – 9 PM' },
-] as const;
-
-const slotCapacity = 4;
-const activeBookingsByParcel = new Map<string, DeliveryBooking>();
-const bookingsById = new Map<string, DeliveryBooking>();
-let bookingSequence = 1;
-
-export function isValidDeliveryDate(dateKey: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
-  if (!match) {
-    return false;
-  }
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(year, month - 1, day);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  return (
-    date.getFullYear() === year &&
-    date.getMonth() === month - 1 &&
-    date.getDate() === day &&
-    date >= today
-  );
-}
-
-export function getAvailableDeliverySlots(dateKey: string): DeliverySlot[] {
-  const validDate = isValidDeliveryDate(dateKey);
-  const dayOfWeek = validDate ? new Date(`${dateKey}T12:00:00`).getDay() : -1;
-  const unavailableIndex = (dayOfWeek + 1) % slotDefinitions.length;
-  const bookedCounts = new Map<string, number>();
-
-  for (const booking of activeBookingsByParcel.values()) {
-    if (booking.dateKey === dateKey) {
-      bookedCounts.set(booking.slotId, (bookedCounts.get(booking.slotId) ?? 0) + 1);
-    }
-  }
-
-  return slotDefinitions.map((slot, index) => ({
-    ...slot,
-    available:
-      validDate &&
-      index !== unavailableIndex &&
-      (bookedCounts.get(slot.id) ?? 0) < slotCapacity,
+export async function getAvailableDeliverySlots(dateKey: string): Promise<DeliverySlot[]> {
+  const slots = await getAvailableSlots(dateKey, dateKey);
+  return slots.map((slot) => ({
+    id: slot.id,
+    label: formatSlotLabel(slot),
+    available: slot.availableCapacity > 0,
+    capacity: slot.capacity,
+    bookedCount: slot.bookedCount,
   }));
 }
 
-export function getActiveBooking(parcelId: string) {
-  return activeBookingsByParcel.get(parcelId);
-}
-
-export function getBookingById(bookingId: string) {
-  return bookingsById.get(bookingId);
-}
-
-export function getDeliverySlotLabel(slotId: string) {
-  return slotDefinitions.find((slot) => slot.id === slotId)?.label;
-}
-
-export function bookDeliverySlot(
+export async function bookDeliverySlot(
   parcelId: string,
-  dateKey: string,
+  _dateKey: string,
   slotId: string,
-): BookingResult {
-  if (!parcelId.trim()) {
-    return { success: false, message: 'Select a parcel before booking a delivery slot.' };
+): Promise<BookingResult> {
+  try {
+    const booking = await createBooking(parcelId, slotId);
+    return { success: true, booking: toDeliveryBooking(booking) };
+  } catch (error) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : 'The delivery slot could not be booked.',
+    };
   }
+}
 
-  if (!isValidDeliveryDate(dateKey)) {
-    return { success: false, message: 'Select a valid delivery date.' };
+export async function getActiveBooking(parcelId: string): Promise<DeliveryBooking | undefined> {
+  const bookings = await getBookings();
+  const active = bookings.find((booking) =>
+    booking.parcelId === parcelId && booking.status === 'ACTIVE');
+  return active ? toDeliveryBooking(active) : undefined;
+}
+
+export async function getBookingById(bookingId: string): Promise<DeliveryBooking | undefined> {
+  try {
+    return toDeliveryBooking(await getBooking(bookingId));
+  } catch {
+    return undefined;
   }
+}
 
-  if (activeBookingsByParcel.has(parcelId)) {
-    return { success: false, message: 'This parcel already has an active delivery slot.' };
-  }
+export function getDeliverySlotLabel(slotId: string): string | undefined {
+  return slotId ? 'Selected delivery window' : undefined;
+}
 
-  const slot = getAvailableDeliverySlots(dateKey).find((candidate) => candidate.id === slotId);
-  if (!slot?.available) {
-    return { success: false, message: 'That delivery slot is no longer available. Choose another slot.' };
-  }
+export async function rescheduleDeliveryBooking(
+  bookingId: string,
+  slotId: string,
+): Promise<DeliveryBooking> {
+  return toDeliveryBooking(await rescheduleBooking(bookingId, slotId));
+}
 
-  const booking: DeliveryBooking = {
-    id: `SLY-BKG-${Date.now()}-${bookingSequence++}`,
-    parcelId,
-    dateKey,
-    slotId,
+export async function cancelDeliveryBooking(bookingId: string): Promise<DeliveryBooking> {
+  return toDeliveryBooking(await cancelBooking(bookingId));
+}
+
+function formatSlotLabel(slot: Slot): string {
+  return `${formatTime(slot.startTime)} - ${formatTime(slot.endTime)}`;
+}
+
+function formatTime(value: string): string {
+  const [hours, minutes] = value.split(':').map(Number);
+  const date = new Date(2000, 0, 1, hours, minutes);
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+}
+
+function toDeliveryBooking(booking: Booking): DeliveryBooking {
+  return {
+    id: booking.id,
+    parcelId: booking.parcelId,
+    dateKey: booking.slot.date,
+    slotId: booking.slot.id,
   };
-  activeBookingsByParcel.set(parcelId, booking);
-  bookingsById.set(booking.id, booking);
-
-  return { success: true, booking };
 }

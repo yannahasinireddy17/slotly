@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -13,44 +13,160 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ApiError } from '../services/apiClient';
 import {
-  getAccountProfile,
-  getNotificationPreferences,
-  setNotificationPreference,
-  updateAccountProfile,
-  type AccountProfile,
-} from '../services/mockAccountService';
+  getAddresses,
+  getProfile,
+  createAddress,
+  deleteAddress,
+  updateAddress,
+  updateProfile,
+  type Address,
+  type Profile,
+} from '../services/profileService';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme/colors';
 
 export function ProfileScreen() {
   const { logout } = useAuth();
-  const [profile, setProfile] = useState(getAccountProfile);
-  const [preferences, setPreferences] = useState(getNotificationPreferences);
+  const [profile, setProfile] = useState<Profile>();
+  const [address, setAddress] = useState<Address>();
+  const [form, setForm] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    deliveryAddress: '',
+    addressLabel: '',
+    city: '',
+    postalCode: '',
+  });
+  const [preferences, setPreferences] = useState({
+    parcelUpdates: true,
+    deliveryReminders: true,
+  });
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(true);
 
-  const updateField = (field: keyof AccountProfile, value: string) => {
-    setProfile((current) => ({ ...current, [field]: value }));
+  useEffect(() => {
+    let active = true;
+    Promise.all([getProfile(), getAddresses()])
+      .then(([profileResult, addresses]) => {
+        if (!active) return;
+        setProfile(profileResult);
+        setForm({
+          fullName: profileResult.fullName,
+          email: profileResult.email,
+          phone: profileResult.phone ?? '',
+          deliveryAddress: addresses.find((item) => item.defaultAddress)?.addressLine
+            ?? addresses[0]?.addressLine
+            ?? '',
+          addressLabel: addresses.find((item) => item.defaultAddress)?.label
+            ?? addresses[0]?.label
+            ?? 'Home',
+          city: addresses.find((item) => item.defaultAddress)?.city
+            ?? addresses[0]?.city
+            ?? '',
+          postalCode: addresses.find((item) => item.defaultAddress)?.postalCode
+            ?? addresses[0]?.postalCode
+            ?? '',
+        });
+        setAddress(addresses.find((item) => item.defaultAddress) ?? addresses[0]);
+      })
+      .catch((loadError) => {
+        if (active) {
+          setMessage(loadError instanceof ApiError
+            ? loadError.message
+            : 'Unable to load your profile.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateField = (field: keyof typeof form, value: string) => {
+    setForm((current) => ({ ...current, [field]: value }));
     setMessage('');
   };
 
-  const saveProfile = () => {
-    const result = updateAccountProfile(profile);
-    if (!result.success) {
-      setMessage(result.message);
+  const saveProfile = async () => {
+    if (!form.fullName.trim()) {
+      setMessage('Enter your name before saving.');
       return;
     }
+    try {
+      const updatedProfile = await updateProfile({
+        fullName: form.fullName.trim(),
+        phone: form.phone.trim(),
+      });
+      setProfile(updatedProfile);
+      setForm((current) => ({
+        ...current,
+        fullName: updatedProfile.fullName,
+        email: updatedProfile.email,
+        phone: updatedProfile.phone ?? '',
+      }));
 
-    setProfile(result.profile);
-    setMessage('Profile saved for this demo session.');
+      if (form.deliveryAddress.trim()) {
+        if (address) {
+          const updatedAddress = await updateAddress(address.id, {
+            label: form.addressLabel.trim() || 'Home',
+            addressLine: form.deliveryAddress.trim(),
+            city: form.city.trim(),
+            postalCode: form.postalCode.trim(),
+            defaultAddress: true,
+          });
+          setAddress(updatedAddress);
+        } else {
+          if (!form.city.trim() || !form.postalCode.trim()) {
+            throw new ApiError('Enter a city and postal code for the new address.');
+          }
+          const createdAddress = await createAddress({
+            label: form.addressLabel.trim() || 'Home',
+            addressLine: form.deliveryAddress.trim(),
+            city: form.city.trim(),
+            postalCode: form.postalCode.trim(),
+            defaultAddress: true,
+          });
+          setAddress(createdAddress);
+        }
+      }
+      setMessage('Profile saved successfully.');
+    } catch (saveError) {
+      setMessage(saveError instanceof ApiError
+        ? saveError.message
+        : 'Unable to save profile changes.');
+    }
   };
 
   const togglePreference = (
     preference: 'parcelUpdates' | 'deliveryReminders',
     enabled: boolean,
   ) => {
-    setNotificationPreference(preference, enabled);
     setPreferences((current) => ({ ...current, [preference]: enabled }));
+  };
+
+  const deleteSavedAddress = async () => {
+    if (!address) return;
+    try {
+      await deleteAddress(address.id);
+      setAddress(undefined);
+      setForm((current) => ({
+        ...current,
+        deliveryAddress: '',
+        addressLabel: 'Home',
+        city: '',
+        postalCode: '',
+      }));
+      setMessage('Saved address deleted.');
+    } catch (deleteError) {
+      setMessage(deleteError instanceof ApiError
+        ? deleteError.message
+        : 'Unable to delete the saved address.');
+    }
   };
 
   const signOut = async () => {
@@ -85,7 +201,7 @@ export function ProfileScreen() {
         <View style={styles.profileHero}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
-              {profile.fullName
+              {form.fullName
                 .split(' ')
                 .filter(Boolean)
                 .map((part) => part[0])
@@ -94,9 +210,11 @@ export function ProfileScreen() {
                 .toUpperCase()}
             </Text>
           </View>
-          <Text style={styles.profileName}>{profile.fullName}</Text>
-          <Text style={styles.profileEmail}>{profile.email}</Text>
-          <Text style={styles.demoLabel}>DEMO PROFILE · SESSION ONLY</Text>
+          <Text style={styles.profileName}>{form.fullName || 'Your profile'}</Text>
+          <Text style={styles.profileEmail}>{form.email}</Text>
+          <Text style={styles.demoLabel}>
+            {profile?.role ? `ROLE · ${profile.role}` : 'LOADING PROFILE'}
+          </Text>
         </View>
 
         <Text style={styles.sectionTitle}>Personal information</Text>
@@ -104,25 +222,40 @@ export function ProfileScreen() {
           <ProfileField
             label="Full name"
             onChangeText={(value) => updateField('fullName', value)}
-            value={profile.fullName}
+            value={form.fullName}
           />
           <ProfileField
             autoCapitalize="none"
             keyboardType="email-address"
             label="Email address"
             onChangeText={(value) => updateField('email', value)}
-            value={profile.email}
+            value={form.email}
           />
           <ProfileField
             keyboardType="phone-pad"
             label="Contact number"
             onChangeText={(value) => updateField('phone', value)}
-            value={profile.phone}
+            value={form.phone}
           />
           <ProfileField
             label="Saved delivery address"
             onChangeText={(value) => updateField('deliveryAddress', value)}
-            value={profile.deliveryAddress}
+            value={form.deliveryAddress}
+          />
+          <ProfileField
+            label="Address label"
+            onChangeText={(value) => updateField('addressLabel', value)}
+            value={form.addressLabel}
+          />
+          <ProfileField
+            label="City"
+            onChangeText={(value) => updateField('city', value)}
+            value={form.city}
+          />
+          <ProfileField
+            label="Postal code"
+            onChangeText={(value) => updateField('postalCode', value)}
+            value={form.postalCode}
           />
           {message ? (
             <Text style={[styles.message, message.startsWith('Profile saved') && styles.successMessage]}>
@@ -131,11 +264,21 @@ export function ProfileScreen() {
           ) : null}
           <Pressable
             accessibilityRole="button"
+            disabled={loading}
             onPress={saveProfile}
             style={({ pressed }) => [styles.saveButton, pressed && styles.pressed]}
           >
             <Text style={styles.saveButtonText}>Save changes</Text>
           </Pressable>
+          {address ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={deleteSavedAddress}
+              style={styles.deleteAddressButton}
+            >
+              <Text style={styles.deleteAddressText}>Delete saved address</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <Text style={styles.sectionTitle}>Notification preferences</Text>
@@ -154,7 +297,7 @@ export function ProfileScreen() {
             onValueChange={(value) => togglePreference('deliveryReminders', value)}
           />
           <Text style={styles.preferenceNote}>
-            These demo preferences are local only. Push notifications are not configured.
+            These preferences are local UI settings. Push notifications are not configured.
           </Text>
         </View>
 
@@ -270,6 +413,8 @@ const styles = StyleSheet.create({
   successMessage: { color: colors.success },
   saveButton: { alignItems: 'center', backgroundColor: colors.lavender, borderRadius: 12, marginTop: 3, minHeight: 43, justifyContent: 'center' },
   saveButtonText: { color: colors.purple, fontSize: 12, fontWeight: '800' },
+  deleteAddressButton: { alignItems: 'center', borderColor: '#E2A5AC', borderRadius: 12, borderWidth: 1, marginTop: 9, minHeight: 40, justifyContent: 'center' },
+  deleteAddressText: { color: '#C94B5C', fontSize: 12, fontWeight: '800' },
   pressed: { opacity: 0.78 },
   preferenceRow: { alignItems: 'center', flexDirection: 'row', gap: 12, minHeight: 57 },
   preferenceCopy: { flex: 1 },

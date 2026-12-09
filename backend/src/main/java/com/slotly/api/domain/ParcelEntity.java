@@ -126,4 +126,12 @@ public class ParcelEntity {
         this.status = status;
         this.currentLocation = location;
     }
+
+    public void updateDescription(String description) {
+        this.description = description;
+    }
+
+    public void updateCourierPartner(UUID courierPartnerId) {
+        this.courierPartnerId = courierPartnerId;
+    }
 }

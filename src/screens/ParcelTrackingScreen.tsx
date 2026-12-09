@@ -2,29 +2,46 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useState } from 'react';
 
-import {
-  getActiveBooking,
-  getDeliverySlotLabel,
-} from '../services/deliverySlotService';
-import { getParcelById } from '../services/mockParcelService';
+import { ApiError } from '../services/apiClient';
+import { getParcel, toManagedParcel, type ManagedParcel } from '../services/parcelService';
 import { colors } from '../theme/colors';
-
-function formatBookingDate(dateKey: string) {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-  }).format(new Date(year, month - 1, day, 12));
-}
 
 export function ParcelTrackingScreen() {
   const { trackingId: rawTrackingId } = useLocalSearchParams<{ trackingId?: string }>();
   const trackingId = typeof rawTrackingId === 'string' ? rawTrackingId : '';
-  const parcel = trackingId ? getParcelById(trackingId) : undefined;
-  const booking = parcel ? getActiveBooking(parcel.id) : undefined;
-  const slotLabel = booking ? getDeliverySlotLabel(booking.slotId) : undefined;
+  const [parcel, setParcel] = useState<ManagedParcel>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!trackingId) {
+      const timer = setTimeout(() => {
+        setLoading(false);
+        setError('Parcel not found.');
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+    let active = true;
+    getParcel(trackingId)
+      .then((item) => {
+        if (active) setParcel(toManagedParcel(item));
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(loadError instanceof ApiError
+            ? loadError.message
+            : 'Unable to load parcel tracking.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [trackingId]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -41,12 +58,16 @@ export function ParcelTrackingScreen() {
         <View style={styles.headerSpacer} />
       </View>
 
-      {!parcel ? (
+      {loading ? (
+        <View style={styles.notFound}>
+          <Text style={styles.notFoundTitle}>Loading parcel...</Text>
+        </View>
+      ) : error || !parcel ? (
         <View style={styles.notFound}>
           <MaterialCommunityIcons color={colors.muted} name="package-variant" size={42} />
           <Text style={styles.notFoundTitle}>Parcel not found</Text>
           <Text style={styles.notFoundText}>
-            This tracking ID is not in the local demo data.
+            {error || 'This parcel is not available in your account.'}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -78,12 +99,8 @@ export function ParcelTrackingScreen() {
             <View style={styles.divider} />
             <InfoRow
               icon="calendar-clock-outline"
-              label={booking ? 'Booked delivery window' : 'Estimated delivery'}
-              value={
-                booking && slotLabel
-                  ? `${formatBookingDate(booking.dateKey)} · ${slotLabel}`
-                  : parcel.eta
-              }
+              label="Estimated delivery"
+              value={parcel.eta}
             />
             <InfoRow icon="store-marker-outline" label="Pickup location" value={parcel.pickupLocation} />
             <InfoRow icon="map-marker-outline" label="Current location" value={parcel.currentLocation} />
@@ -93,14 +110,14 @@ export function ParcelTrackingScreen() {
             <View style={styles.cancelledNotice}>
               <MaterialCommunityIcons color={colors.muted} name="information-outline" size={19} />
               <Text style={styles.cancelledText}>
-                This demo parcel is marked as cancelled. Contact the courier for details.
+                This parcel is marked as cancelled. Contact the courier for details.
               </Text>
             </View>
           ) : null}
 
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Delivery progress</Text>
-            <Text style={styles.demoLabel}>DEMO TRACKING</Text>
+            <Text style={styles.demoLabel}>API TRACKING</Text>
           </View>
           <View style={styles.timelineCard}>
             {parcel.checkpoints.map((checkpoint, index) => (
@@ -155,14 +172,13 @@ export function ParcelTrackingScreen() {
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
               <Text style={styles.primaryButtonText}>
-                {booking ? 'Manage delivery slot' : 'Choose a delivery slot'}
+                Choose a delivery slot
               </Text>
               <MaterialCommunityIcons color={colors.white} name="arrow-right" size={20} />
             </Pressable>
           ) : null}
           <Text style={styles.disclaimer}>
-            Tracking events and locations are sample data. Live courier tracking is not
-            configured.
+            Tracking events and locations are provided by the Slotly API.
           </Text>
         </ScrollView>
       )}
