@@ -30,4 +30,9 @@ public class NotificationController {
     public NotificationResponse markRead(@PathVariable UUID id, Authentication authentication) {
         return notificationService.markRead(CurrentUser.id(authentication), id);
     }
+
+    @PatchMapping("/read-all")
+    public List<NotificationResponse> markAllRead(Authentication authentication) {
+        return notificationService.markAllRead(CurrentUser.id(authentication));
+    }
 }

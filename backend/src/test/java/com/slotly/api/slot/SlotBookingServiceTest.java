@@ -3,8 +3,9 @@ package com.slotly.api.slot;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -139,6 +141,9 @@ class SlotBookingServiceTest {
         verify(oldSlot).release();
         verify(newSlot).reserve();
         verify(booking).changeStatus(BookingStatus.RESCHEDULED);
+        InOrder bookingOrder = inOrder(bookingRepository);
+        bookingOrder.verify(bookingRepository).saveAndFlush(booking);
+        bookingOrder.verify(bookingRepository).save(any(SlotBookingEntity.class));
     }
 
     private ParcelEntity parcelInTransit() {

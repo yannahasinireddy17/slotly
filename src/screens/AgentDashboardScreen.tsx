@@ -7,40 +7,88 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   acceptAgentAssignment,
   getAgentAssignments,
-  markAgentAssignmentDelivered,
+  deliverAgentAssignment,
   rejectAgentAssignment,
   type AgentAssignment,
-} from '../services/mockAgentService';
+} from '../services/agentService';
+import { ApiError } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme/colors';
 
+type UiAssignment = {
+  id: string;
+  trackingId: string;
+  recipient: string;
+  address: string;
+  slot: string;
+  deliveryPreference: string;
+  status: 'pending' | 'accepted' | 'delivered' | 'rejected';
+};
+
+function mapAssignment(assignment: AgentAssignment): UiAssignment {
+  return {
+    id: assignment.id,
+    trackingId: assignment.trackingId,
+    recipient: 'Assigned customer',
+    address: 'Address available in parcel details',
+    slot: assignment.bookingId ? 'Booked delivery slot' : 'Slot pending',
+    deliveryPreference: 'View parcel details',
+    status: assignment.assignmentStatus === 'ASSIGNED'
+      ? 'pending'
+      : assignment.assignmentStatus === 'ACCEPTED'
+        ? 'accepted'
+        : assignment.assignmentStatus === 'COMPLETED'
+          ? 'delivered'
+          : 'rejected',
+  };
+}
+
 export function AgentDashboardScreen() {
   const { role } = useAuth();
-  const [assignments, setAssignments] = useState(getAgentAssignments);
+  const [assignments, setAssignments] = useState<UiAssignment[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const authorized = role === 'DELIVERY_AGENT';
 
   useEffect(() => {
     if (!authorized) {
       router.replace('/role-selection');
-    }
-  }, [authorized]);
-
-  const runAssignmentAction = (
-    action: (assignmentId: string) => {
-      success: boolean;
-      assignments?: AgentAssignment[];
-      message?: string;
-    },
-    assignmentId: string,
-  ) => {
-    const result = action(assignmentId);
-    if (!result.success || !result.assignments) {
-      setError(result.message ?? 'The delivery could not be updated.');
       return;
     }
-    setAssignments(result.assignments);
-    setError('');
+    let active = true;
+    getAgentAssignments()
+      .then((items) => {
+        if (active) setAssignments(items.map(mapAssignment));
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(loadError instanceof ApiError
+            ? loadError.message
+            : 'Unable to load assigned deliveries.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authorized]);
+
+  const runAssignmentAction = async (
+    action: (assignmentId: string) => Promise<AgentAssignment>,
+    assignmentId: string,
+  ) => {
+    try {
+      const updated = await action(assignmentId);
+      setAssignments((current) =>
+        current.map((item) => item.id === assignmentId ? mapAssignment(updated) : item));
+      setError('');
+    } catch (actionError) {
+      setError(actionError instanceof ApiError
+        ? actionError.message
+        : 'The delivery could not be updated.');
+    }
   };
 
   const pendingCount = assignments.filter((item) => item.status === 'pending').length;
@@ -71,7 +119,7 @@ export function AgentDashboardScreen() {
         <View style={styles.summaryCard}>
           <Text style={styles.summaryLabel}>TODAY’S DELIVERIES</Text>
           <Text style={styles.summaryNumber}>{assignments.length - deliveredCount}</Text>
-          <Text style={styles.summaryMeta}>Assigned to your demo route</Text>
+          <Text style={styles.summaryMeta}>Assigned to your delivery route</Text>
           <MaterialCommunityIcons
             color={colors.purpleLight}
             name="map-marker-path"
@@ -91,16 +139,20 @@ export function AgentDashboardScreen() {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Delivery schedule</Text>
-          <Text style={styles.demoLabel}>DEMO ASSIGNMENTS</Text>
+          <Text style={styles.demoLabel}>API ASSIGNMENTS</Text>
         </View>
-        {assignments.map((assignment) => (
+        {loading ? (
+          <Text style={styles.error}>Loading assigned deliveries...</Text>
+        ) : assignments.length === 0 ? (
+          <Text style={styles.error}>No assigned deliveries.</Text>
+        ) : assignments.map((assignment) => (
           <AssignmentCard
             assignment={assignment}
             key={assignment.id}
             onAccept={() => runAssignmentAction(acceptAgentAssignment, assignment.id)}
             onDecline={() => runAssignmentAction(rejectAgentAssignment, assignment.id)}
             onDelivered={() =>
-              runAssignmentAction(markAgentAssignmentDelivered, assignment.id)
+              runAssignmentAction(deliverAgentAssignment, assignment.id)
             }
             onOpen={() =>
               router.push({
@@ -113,8 +165,8 @@ export function AgentDashboardScreen() {
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <Text style={styles.disclaimer}>
-          Agent actions update local demo data only. Secure role checks and delivery APIs
-          must be enforced by the backend.
+          Agent assignments and status updates are provided and authorized by the
+          Slotly API.
         </Text>
       </ScrollView>
 
@@ -176,7 +228,7 @@ function AssignmentCard({
   onDelivered,
   onOpen,
 }: {
-  assignment: AgentAssignment;
+  assignment: UiAssignment;
   onAccept: () => void;
   onDecline: () => void;
   onDelivered: () => void;

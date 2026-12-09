@@ -11,7 +11,17 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getParcels, type ManagedParcel } from '../services/mockParcelService';
+import { ApiError } from '../services/apiClient';
+import {
+  getParcels,
+  toManagedParcel,
+  type ManagedParcel,
+} from '../services/parcelService';
+import {
+  cancelBooking,
+  getBookings,
+  type Booking,
+} from '../services/bookingService';
 import { colors } from '../theme/colors';
 
 const filters = ['All Parcels', 'Upcoming', 'Out for Delivery', 'Delivered', 'Cancelled'] as const;
@@ -35,10 +45,43 @@ function matchesFilter(parcel: ManagedParcel, filter: Filter) {
 export function MyDeliveriesScreen() {
   const [activeFilter, setActiveFilter] = useState<Filter>('All Parcels');
   const [query, setQuery] = useState('');
-  const [parcels, setParcels] = useState(getParcels);
+  const [parcels, setParcels] = useState<ManagedParcel[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   useFocusEffect(
     useCallback(() => {
-      setParcels(getParcels());
+      let active = true;
+      setLoading(true);
+      setError('');
+      getParcels()
+        .then((items) => {
+          if (active) setParcels(items.map(toManagedParcel));
+        })
+        .catch((loadError) => {
+          if (active) {
+            setError(loadError instanceof ApiError
+              ? loadError.message
+              : 'Unable to load your deliveries.');
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      getBookings()
+        .then((items) => {
+          if (active) setBookings(items);
+        })
+        .catch((loadError) => {
+          if (active) {
+            setError(loadError instanceof ApiError
+              ? loadError.message
+              : 'Unable to load bookings.');
+          }
+        });
+      return () => {
+        active = false;
+      };
     }, []),
   );
   const filteredParcels = parcels.filter((parcel) => {
@@ -53,6 +96,18 @@ export function MyDeliveriesScreen() {
 
   const openParcel = (trackingId: string) => {
     router.push({ pathname: '/parcel/[trackingId]', params: { trackingId } });
+  };
+
+  const cancelParcelBooking = async (bookingId: string) => {
+    try {
+      await cancelBooking(bookingId);
+      setBookings(await getBookings());
+      setError('');
+    } catch (cancelError) {
+      setError(cancelError instanceof ApiError
+        ? cancelError.message
+        : 'Unable to cancel the delivery booking.');
+    }
   };
 
   return (
@@ -132,7 +187,16 @@ export function MyDeliveriesScreen() {
         contentContainerStyle={styles.parcelList}
         showsVerticalScrollIndicator={false}
       >
-        {filteredParcels.length ? (
+        {loading ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>Loading deliveries...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>Unable to load deliveries</Text>
+            <Text style={styles.emptyDescription}>{error}</Text>
+          </View>
+        ) : filteredParcels.length ? (
           filteredParcels.map((parcel) => (
             <Pressable
               accessibilityLabel={`View ${parcel.id} from ${parcel.courier}`}
@@ -170,8 +234,43 @@ export function MyDeliveriesScreen() {
             </Pressable>
           </View>
         )}
+        {bookings.length ? (
+          <View style={styles.bookingSection}>
+            <Text style={styles.resultsTitle}>Delivery bookings</Text>
+            {bookings.map((booking) => (
+              <View key={booking.id} style={styles.bookingCard}>
+                <Text style={styles.bookingStatus}>{booking.status}</Text>
+                <Text style={styles.trackingId}>
+                  {booking.slot.date} · {booking.slot.startTime}-{booking.slot.endTime}
+                </Text>
+                {booking.status === 'ACTIVE' ? (
+                  <View style={styles.bookingActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => router.push({
+                        pathname: '/delivery-slot-booking',
+                        params: { bookingId: booking.id },
+                      })}
+                      style={styles.rescheduleButton}
+                    >
+                      <Text style={styles.rescheduleText}>Reschedule</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void cancelParcelBooking(booking.id)}
+                      style={styles.cancelButton}
+                    >
+                      <Text style={styles.cancelText}>Cancel</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ) : null}
         <Text style={styles.demoNote}>
-          Demo tracking data only. Live courier updates are not configured.
+          Tracking records come from the Slotly API. External courier updates appear only
+          when configured.
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -230,6 +329,14 @@ const styles = StyleSheet.create({
   resultsTitle: { color: colors.ink, fontSize: 16, fontWeight: '800' },
   resultsCount: { color: colors.muted, fontSize: 11 },
   parcelList: { paddingBottom: 28 },
+  bookingSection: { marginTop: 18 },
+  bookingCard: { backgroundColor: colors.white, borderRadius: 17, marginTop: 10, padding: 14 },
+  bookingStatus: { color: colors.purple, fontSize: 11, fontWeight: '800', marginBottom: 6 },
+  bookingActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  rescheduleButton: { backgroundColor: colors.lavender, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 9 },
+  rescheduleText: { color: colors.purple, fontSize: 11, fontWeight: '800' },
+  cancelButton: { borderColor: '#E2A5AC', borderRadius: 10, borderWidth: 1, paddingHorizontal: 13, paddingVertical: 9 },
+  cancelText: { color: '#C94B5C', fontSize: 11, fontWeight: '800' },
   parcelCard: {
     alignItems: 'center',
     backgroundColor: colors.white,

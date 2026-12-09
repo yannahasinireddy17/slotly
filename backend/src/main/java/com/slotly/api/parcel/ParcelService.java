@@ -71,6 +71,22 @@ public class ParcelService {
         return response(parcel);
     }
 
+    @Transactional
+    public ParcelResponse update(UUID parcelId, ParcelUpdateRequest request, UUID ownerId) {
+        ParcelEntity parcel = parcelRepository.findLockedByIdAndOwnerId(parcelId, ownerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Parcel was not found."));
+        if (request.description() != null) {
+            parcel.updateDescription(request.description().trim());
+        }
+        if (request.courierName() != null && !request.courierName().trim().isEmpty()) {
+            CourierPartnerEntity courier = courierPartnerRepository.findByNameIgnoreCase(request.courierName().trim())
+                    .orElseGet(() -> courierPartnerRepository.save(
+                            new CourierPartnerEntity(request.courierName().trim())));
+            parcel.updateCourierPartner(courier.getId());
+        }
+        return response(parcel);
+    }
+
     private ParcelResponse response(ParcelEntity parcel) {
         CourierPartnerEntity courier = courierPartnerRepository.findById(parcel.getCourierPartnerId())
                 .orElseThrow(() -> new IllegalStateException("Parcel courier partner is missing."));

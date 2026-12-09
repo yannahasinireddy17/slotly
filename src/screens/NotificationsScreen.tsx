@@ -1,44 +1,72 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ApiError } from '../services/apiClient';
 import {
   getNotifications,
-  getUnreadNotificationCount,
   markAllNotificationsRead,
   markNotificationRead,
   type SlotlyNotification,
-} from '../services/mockNotificationService';
+} from '../services/notificationService';
 import { colors } from '../theme/colors';
 
 const notificationIcons = {
-  parcel: 'package-variant-closed',
-  booking: 'calendar-clock-outline',
-  delivery: 'check-circle-outline',
+  PARCEL: 'package-variant-closed',
+  BOOKING_CONFIRMED: 'calendar-clock-outline',
+  BOOKING_RESCHEDULED: 'calendar-clock-outline',
+  BOOKING_CANCELLED: 'calendar-remove',
+  DELIVERY: 'check-circle-outline',
 } as const;
 
 export function NotificationsScreen() {
-  const [notifications, setNotifications] = useState(getNotifications);
-  const unreadCount = getUnreadNotificationCount();
+  const [notifications, setNotifications] = useState<SlotlyNotification[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const unreadCount = notifications.filter((item) => !item.read).length;
 
-  const refreshNotifications = () => setNotifications(getNotifications());
+  const refreshNotifications = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setNotifications(await getNotifications());
+    } catch (loadError) {
+      setError(loadError instanceof ApiError
+        ? loadError.message
+        : 'Unable to load notifications.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const openNotification = (notification: SlotlyNotification) => {
-    markNotificationRead(notification.id);
-    refreshNotifications();
-    if (notification.trackingId) {
-      router.push({
-        pathname: '/parcel/[trackingId]',
-        params: { trackingId: notification.trackingId },
-      });
+  useFocusEffect(
+    useCallback(() => {
+      void refreshNotifications();
+    }, [refreshNotifications]),
+  );
+
+  const openNotification = async (notification: SlotlyNotification) => {
+    try {
+      await markNotificationRead(notification.id);
+      await refreshNotifications();
+    } catch (markError) {
+      setError(markError instanceof ApiError
+        ? markError.message
+        : 'Unable to mark the notification as read.');
     }
   };
 
-  const markAllRead = () => {
-    markAllNotificationsRead();
-    refreshNotifications();
+  const markAllRead = async () => {
+    try {
+      await markAllNotificationsRead();
+      await refreshNotifications();
+    } catch (markError) {
+      setError(markError instanceof ApiError
+        ? markError.message
+        : 'Unable to mark notifications as read.');
+    }
   };
 
   return (
@@ -71,7 +99,21 @@ export function NotificationsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-        {notifications.map((notification) => (
+        {loading ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>Loading notifications...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>Unable to load notifications</Text>
+            <Text style={styles.emptyDescription}>{error}</Text>
+          </View>
+        ) : notifications.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>You&apos;re all caught up</Text>
+            <Text style={styles.emptyDescription}>New parcel and booking updates will appear here.</Text>
+          </View>
+        ) : notifications.map((notification) => (
           <Pressable
             accessibilityRole="button"
             key={notification.id}
@@ -85,7 +127,11 @@ export function NotificationsScreen() {
             <View style={styles.iconBox}>
               <MaterialCommunityIcons
                 color={colors.purple}
-                name={notificationIcons[notification.kind]}
+                name={
+                  notification.kind in notificationIcons
+                    ? notificationIcons[notification.kind as keyof typeof notificationIcons]
+                    : 'bell-outline'
+                }
                 size={21}
               />
             </View>
@@ -95,15 +141,22 @@ export function NotificationsScreen() {
                 {!notification.read ? <View style={styles.unreadDot} /> : null}
               </View>
               <Text style={styles.message}>{notification.message}</Text>
-              <Text style={styles.time}>{notification.time}</Text>
+              <Text style={styles.time}>
+                {new Intl.DateTimeFormat('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                }).format(new Date(notification.createdAt))}
+              </Text>
             </View>
           </Pressable>
         ))}
         <View style={styles.demoNote}>
           <MaterialCommunityIcons color={colors.muted} name="bell-outline" size={18} />
           <Text style={styles.demoNoteText}>
-            These are sample notifications. Push notifications and Firebase Cloud Messaging
-            are not configured.
+            These notifications are stored for your account. Push notifications and Firebase
+            Cloud Messaging are not configured.
           </Text>
         </View>
       </ScrollView>
@@ -129,6 +182,9 @@ const styles = StyleSheet.create({
   markAllText: { color: colors.purple, fontSize: 10, fontWeight: '800' },
   disabledMarkAll: { color: colors.muted },
   list: { paddingBottom: 25, paddingTop: 18 },
+  emptyState: { alignItems: 'center', paddingHorizontal: 20, paddingVertical: 55 },
+  emptyTitle: { color: colors.ink, fontSize: 17, fontWeight: '800' },
+  emptyDescription: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 7, textAlign: 'center' },
   notificationCard: { alignItems: 'flex-start', backgroundColor: colors.white, borderRadius: 17, flexDirection: 'row', gap: 12, marginBottom: 10, padding: 14 },
   unreadCard: { borderColor: '#DED7FF', borderWidth: 1 },
   iconBox: { alignItems: 'center', backgroundColor: colors.lavender, borderRadius: 13, height: 43, justifyContent: 'center', width: 43 },

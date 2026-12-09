@@ -81,7 +81,6 @@ public class SlotBookingService {
 
         DeliverySlotEntity slot = lockSlot(request.slotId());
         ensureSlotAvailable(slot);
-        ensureSlotAvailable(slot);
         slot.reserve();
         SlotBookingEntity booking = bookingRepository.save(
                 new SlotBookingEntity(parcel.getId(), customerId, slot.getId()));
@@ -114,6 +113,7 @@ public class SlotBookingService {
         oldSlot.release();
         newSlot.reserve();
         current.changeStatus(BookingStatus.RESCHEDULED);
+        bookingRepository.saveAndFlush(current);
         SlotBookingEntity replacement = bookingRepository.save(
                 new SlotBookingEntity(current.getParcelId(), customerId, newSlot.getId()));
         notificationRepository.save(new NotificationEntity(

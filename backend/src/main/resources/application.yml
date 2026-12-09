@@ -5,13 +5,16 @@ spring:
   application:
     name: slotly-api
   datasource:
-    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/slotly}
-    username: ${DATABASE_USER:slotly}
+    url: ${DATABASE_URL:jdbc:mysql://127.0.0.1:3306/slotly_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DATABASE_USER:slotly_app}
     password: ${DATABASE_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate.type.preferred_uuid_jdbc_type: BINARY
+      hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
 

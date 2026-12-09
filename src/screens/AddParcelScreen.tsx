@@ -14,7 +14,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '../components/PrimaryButton';
-import { addDemoParcel } from '../services/mockParcelService';
+import { ApiError } from '../services/apiClient';
+import { addParcel } from '../services/parcelService';
 import { colors } from '../theme/colors';
 
 export function AddParcelScreen() {
@@ -23,17 +24,36 @@ export function AddParcelScreen() {
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
 
-  const submit = () => {
-    const result = addDemoParcel(trackingId, courier, description);
-    if (!result.success) {
-      setError(result.message);
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = async () => {
+    if (!trackingId.trim()) {
+      setError('Enter a tracking ID.');
       return;
     }
-
-    router.replace({
-      pathname: '/parcel/[trackingId]',
-      params: { trackingId: result.parcel.id },
-    });
+    if (!courier.trim()) {
+      setError('Enter the courier partner name.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      const parcel = await addParcel({
+        trackingId,
+        courierName: courier,
+        description,
+      });
+      router.replace({
+        pathname: '/parcel/[trackingId]',
+        params: { trackingId: parcel.id },
+      });
+    } catch (submitError) {
+      setError(submitError instanceof ApiError
+        ? submitError.message
+        : 'Unable to add the parcel. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -65,7 +85,7 @@ export function AddParcelScreen() {
           </View>
           <Text style={styles.title}>Keep every delivery in one place.</Text>
           <Text style={styles.description}>
-            Add the tracking ID to look up a parcel in the local demo catalog.
+            Add a tracked parcel to your Slotly deliveries.
           </Text>
 
           <View style={styles.form}>
@@ -101,14 +121,19 @@ export function AddParcelScreen() {
               value={description}
             />
             {error ? <Text style={styles.error}>{error}</Text> : null}
-            <PrimaryButton icon="plus" label="Find and add parcel" onPress={submit} />
+            <PrimaryButton
+              disabled={submitting}
+              icon="plus"
+              label={submitting ? 'Adding parcel...' : 'Add parcel'}
+              onPress={submit}
+            />
           </View>
 
           <View style={styles.demoNote}>
             <MaterialCommunityIcons color={colors.purple} name="information-outline" size={19} />
             <Text style={styles.demoNoteText}>
-              Demo lookup ID: SLY-9021-776. Other IDs are rejected because live courier
-              integrations are not configured.
+              Parcel records are stored securely for your account. Live courier-provider
+              tracking is used only when an integration is configured.
             </Text>
           </View>
         </ScrollView>

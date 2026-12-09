@@ -33,4 +33,12 @@ public class NotificationService {
         notification.markRead();
         return NotificationResponse.from(notification);
     }
+
+    @Transactional
+    public List<NotificationResponse> markAllRead(UUID userId) {
+        return notificationRepository.findAllByUserIdOrderByCreatedAtDesc(userId).stream()
+                .peek(NotificationEntity::markRead)
+                .map(NotificationResponse::from)
+                .toList();
+    }
 }

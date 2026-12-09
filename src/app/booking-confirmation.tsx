@@ -2,12 +2,11 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useState } from 'react';
 
-import { parcelsAwaitingSlot } from '../constants/mockData';
-import {
-  getBookingById,
-  getDeliverySlotLabel,
-} from '../services/deliverySlotService';
+import { ApiError } from '../services/apiClient';
+import { getBooking, type Booking } from '../services/bookingService';
+import { getParcel, type Parcel } from '../services/parcelService';
 import { colors } from '../theme/colors';
 
 function formatBookingDate(dateKey: string) {
@@ -20,14 +19,56 @@ function formatBookingDate(dateKey: string) {
   }).format(date);
 }
 
+function formatTime(value: string): string {
+  const [hours, minutes] = value.split(':').map(Number);
+  const date = new Date(2000, 0, 1, hours, minutes);
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+}
+
 export default function BookingConfirmationScreen() {
   const { bookingId: rawBookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const bookingId = typeof rawBookingId === 'string' ? rawBookingId : '';
-  const booking = bookingId ? getBookingById(bookingId) : undefined;
-  const parcel = booking
-    ? parcelsAwaitingSlot.find((candidate) => candidate.id === booking.parcelId)
-    : undefined;
-  const slotLabel = booking ? getDeliverySlotLabel(booking.slotId) : undefined;
+  const [booking, setBooking] = useState<Booking>();
+  const [parcel, setParcel] = useState<Parcel>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!bookingId) {
+      const timer = setTimeout(() => {
+        setLoading(false);
+        setError('Booking details unavailable.');
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+    let active = true;
+    getBooking(bookingId)
+      .then(async (item) => {
+        if (!active) return;
+        setBooking(item);
+        setParcel(await getParcel(item.parcelId));
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(loadError instanceof ApiError
+            ? loadError.message
+            : 'This booking could not be loaded.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bookingId]);
+
+  const slotLabel = booking
+    ? `${formatTime(booking.slot.startTime)} - ${formatTime(booking.slot.endTime)}`
+    : '';
 
   return (
     <SafeAreaView style={styles.container}>
@@ -35,17 +76,23 @@ export default function BookingConfirmationScreen() {
         <View style={styles.successIcon}>
           <MaterialCommunityIcons
             color={colors.success}
-            name={booking && parcel && slotLabel ? 'check' : 'alert-outline'}
+            name={loading ? 'clock-outline' : booking && parcel && slotLabel ? 'check' : 'alert-outline'}
             size={40}
           />
         </View>
         <Text style={styles.title}>
-          {booking && parcel && slotLabel ? 'Your slot is confirmed' : 'Booking details unavailable'}
+          {loading
+            ? 'Loading booking'
+            : booking && parcel && slotLabel
+              ? 'Your slot is confirmed'
+              : 'Booking details unavailable'}
         </Text>
         <Text style={styles.description}>
-          {booking && parcel && slotLabel
-            ? 'Your delivery time has been saved in this demo.'
-            : 'This booking could not be loaded. Return to deliveries and try again.'}
+          {loading
+            ? 'Confirming the saved booking with Slotly.'
+            : booking && parcel && slotLabel
+              ? 'Your delivery time has been saved successfully.'
+              : error || 'This booking could not be loaded. Return to deliveries and try again.'}
         </Text>
 
         {booking && parcel && slotLabel ? (
@@ -58,8 +105,8 @@ export default function BookingConfirmationScreen() {
               />
               <View style={styles.bookingCopy}>
                 <Text style={styles.bookingLabel}>PARCEL</Text>
-                <Text style={styles.bookingValue}>{parcel.id}</Text>
-                <Text style={styles.bookingMeta}>{parcel.courier}</Text>
+                <Text style={styles.bookingValue}>{parcel.trackingId}</Text>
+                <Text style={styles.bookingMeta}>{parcel.courierName}</Text>
               </View>
             </View>
             <View style={styles.divider} />
@@ -71,20 +118,19 @@ export default function BookingConfirmationScreen() {
               />
               <View style={styles.bookingCopy}>
                 <Text style={styles.bookingLabel}>DELIVERY WINDOW</Text>
-                <Text style={styles.bookingValue}>{formatBookingDate(booking.dateKey)}</Text>
+                <Text style={styles.bookingValue}>{formatBookingDate(booking.slot.date)}</Text>
                 <Text style={styles.bookingMeta}>{slotLabel}</Text>
               </View>
             </View>
             <View style={styles.confirmationId}>
-              <Text style={styles.confirmationLabel}>DEMO BOOKING ID</Text>
+              <Text style={styles.confirmationLabel}>BOOKING ID</Text>
               <Text style={styles.confirmationValue}>{booking.id}</Text>
             </View>
           </View>
         ) : null}
 
         <Text style={styles.disclaimer}>
-          This is a local demo confirmation, not a courier or backend confirmation. Demo
-          bookings are cleared when the app restarts.
+          This confirmation was received from the Slotly API and is stored in PostgreSQL.
         </Text>
 
         <Pressable
